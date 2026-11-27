@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SaludCloud – Demo</title>
+<style>
+  :root { --azul:#0b6e99; --fondo:#f4f7f9; --borde:#d8e0e5; --ok:#1a7f4b; --mal:#b3261e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,Segoe UI,Arial,sans-serif; background:var(--fondo); color:#1c2b33; }
+  header { background:var(--azul); color:#fff; padding:14px 20px; display:flex; justify-content:space-between; align-items:center; }
+  header h1 { margin:0; font-size:1.2rem; }
+  #estado { font-size:.85rem; }
+  nav { display:flex; gap:4px; padding:12px 20px 0; }
+  nav button { border:1px solid var(--borde); border-bottom:none; background:#e6edf1; padding:9px 16px; cursor:pointer; border-radius:8px 8px 0 0; font-size:.95rem; }
+  nav button.activo { background:#fff; font-weight:600; color:var(--azul); }
+  main { background:#fff; margin:0 20px 20px; padding:20px; border:1px solid var(--borde); border-radius:0 8px 8px 8px; }
+  section { display:none; } section.activo { display:block; }
+  form { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:16px; align-items:end; }
+  label { display:flex; flex-direction:column; font-size:.8rem; gap:3px; }
+  input, select { padding:8px; border:1px solid var(--borde); border-radius:6px; font-size:.95rem; min-width:170px; }
+  button.btn { background:var(--azul); color:#fff; border:none; padding:9px 16px; border-radius:6px; cursor:pointer; }
+  button.peligro { background:var(--mal); padding:5px 10px; font-size:.8rem; }
+  .tabla { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:.9rem; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--borde); white-space:nowrap; }
+  th { background:#f0f5f8; }
+  .etq { padding:2px 8px; border-radius:10px; font-size:.78rem; background:#e6edf1; }
+  .CONFIRMADA { background:#d7f0e2; color:var(--ok); } .CANCELADA { background:#f8d9d6; color:var(--mal); } .PENDIENTE { background:#fff1c9; color:#7a5a00; }
+  #msg { margin:0 20px 12px; padding:10px 14px; border-radius:6px; display:none; }
+  #msg.ok { display:block; background:#d7f0e2; color:var(--ok); } #msg.error { display:block; background:#f8d9d6; color:var(--mal); }
+  .nuevo { animation:flash 1.8s; } @keyframes flash { from { background:#fff3b0; } to { background:transparent; } }
+</style>
+</head>
+<body>
+<header><h1>SaludCloud – Demo de gestión médica</h1><span id="estado">Conectando…</span></header>
+<nav>
+  <button class="activo" data-tab="citas">Citas</button>
+  <button data-tab="pacientes">Pacientes</button>
+  <button data-tab="medicos">Médicos</button>
+</nav>
+<div id="msg" role="status"></div>
+<main>
+  <section id="citas" class="activo">
+    <form id="f-cita">
+      <label>Paciente <select id="c-paciente" required></select></label>
+      <label>Horario disponible <select id="c-intervalo" required></select></label>
+      <button class="btn">Reservar cita</button>
+    </form>
+    <div class="tabla"><table><thead><tr><th>#</th><th>Paciente</th><th>Médico</th><th>Especialidad</th><th>Fecha y hora</th><th>Estado</th><th></th></tr></thead><tbody id="t-citas"></tbody></table></div>
+  </section>
+
+  <section id="pacientes">
+    <form id="f-paciente">
+      <label>DNI <input id="p-dni" required placeholder="1-2345-6789"></label>
+      <label>Nombre <input id="p-nombre" required></label>
+      <label>Correo <input id="p-correo" type="email" required></label>
+      <label>Teléfono <input id="p-tel"></label>
+      <button class="btn">Registrar paciente</button>
+    </form>
+    <form onsubmit="return false"><label>Buscar <input id="p-buscar" placeholder="nombre o DNI"></label></form>
+    <div class="tabla"><table><thead><tr><th>#</th><th>DNI</th><th>Nombre</th><th>Correo</th><th>Teléfono</th></tr></thead><tbody id="t-pacientes"></tbody></table></div>
+  </section>
+
+  <section id="medicos">
+    <form onsubmit="return false"><label>Especialidad <select id="m-filtro"><option value="">Todas</option></select></label></form>
+    <div class="tabla"><table><thead><tr><th>#</th><th>Nombre</th><th>Especialidad</th><th>Licencia</th><th>Horarios libres</th></tr></thead><tbody id="t-medicos"></tbody></table></div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// La clave "anon" es pública por diseño; la seguridad la dan las políticas RLS.
+const SUPABASE_URL = "https://mqqdleevsdoqmxyesvde.supabase.co";
+const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1xcWRsZWV2c2RvcW14eWVzdmRlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU3MjMwNDEsImV4cCI6MjExMTI5OTA0MX0.kpJjNObxPP2sXVMVBgrUAVFlTfHimVIequMpL30oXCQ";
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+const fmt = d => new Date(d).toLocaleString("es-CR", { dateStyle:"medium", timeStyle:"short" });
+let medicos = [], pacientes = [], intervalos = [];
+
+function aviso(texto, tipo = "ok") {
+  const m = $("msg"); m.textContent = texto; m.className = tipo;
+  setTimeout(() => m.className = "", 4000);
+}
+function fila(celdas, clase) {
+  const tr = document.createElement("tr"); if (clase) tr.className = clase;
+  celdas.forEach(c => { const td = document.createElement("td");
+    if (c instanceof Node) td.appendChild(c); else td.textContent = c ?? ""; tr.appendChild(td); });
+  return tr;
+}
+function etiqueta(estado) { const s = document.createElement("span"); s.className = "etq " + estado; s.textContent = estado; return s; }
+function llenar(tbody, filas) { tbody.replaceChildren(...filas); }
+function opciones(sel, items, vacio) {
+  sel.replaceChildren(...[new Option(vacio, "")].concat(items.map(([v, t]) => new Option(t, v))));
+}
+
+// ---------- Consultas ----------
+async function cargarPacientes() {
+  const { data, error } = await db.from("paciente").select("*").order("id_paciente", { ascending:false });
+  if (error) return aviso(error.message, "error");
+  pacientes = data; pintarPacientes();
+  opciones($("c-paciente"), pacientes.map(p => [p.id_paciente, p.nombre]), "Seleccione…");
+}
+function pintarPacientes() {
+  const q = $("p-buscar").value.toLowerCase();
+  llenar($("t-pacientes"), pacientes
+    .filter(p => p.nombre.toLowerCase().includes(q) || p.dni.includes(q))
+    .map(p => fila([p.id_paciente, p.dni, p.nombre, p.correo, p.telefono])));
+}
+async function cargarMedicos() {
+  const [m, i] = await Promise.all([
+    db.from("medico").select("*").order("nombre"),
+    db.from("intervalo_agenda").select("*").eq("esta_disponible", true).gte("hora_inicio", new Date().toISOString()).order("hora_inicio")]);
+  if (m.error || i.error) return aviso((m.error || i.error).message, "error");
+  medicos = m.data; intervalos = i.data;
+  const esp = [...new Set(medicos.map(x => x.especialidad))].sort();
+  const sel = $("m-filtro"), actual = sel.value;
+  opciones(sel, esp.map(e => [e, e]), "Todas"); sel.value = actual;
+  pintarMedicos();
+  const nombre = id => medicos.find(x => x.id_medico === id)?.nombre ?? "";
+  opciones($("c-intervalo"), intervalos.map(x => [x.id_intervalo, `${fmt(x.hora_inicio)} – ${nombre(x.id_medico)}`]), "Seleccione…");
+}
+function pintarMedicos() {
+  const f = $("m-filtro").value;
+  llenar($("t-medicos"), medicos.filter(m => !f || m.especialidad === f).map(m =>
+    fila([m.id_medico, m.nombre, m.especialidad, m.licencia_medica, intervalos.filter(i => i.id_medico === m.id_medico).length])));
+}
+async function cargarCitas(nuevaId) {
+  const { data, error } = await db.from("cita")
+    .select("id_cita, fecha_hora, estado, paciente(nombre), medico(nombre, especialidad)")
+    .order("fecha_hora", { ascending:false }).limit(100);
+  if (error) return aviso(error.message, "error");
+  llenar($("t-citas"), data.map(c => {
+    let accion = "";
+    if (c.estado !== "CANCELADA") {
+      accion = document.createElement("button"); accion.className = "btn peligro"; accion.textContent = "Cancelar";
+      accion.onclick = () => cancelar(c.id_cita);
+    }
+    return fila([c.id_cita, c.paciente?.nombre, c.medico?.nombre, c.medico?.especialidad, fmt(c.fecha_hora), etiqueta(c.estado), accion],
+                c.id_cita === nuevaId ? "nuevo" : "");
+  }));
+}
+
+// ---------- Acciones ----------
+$("f-paciente").onsubmit = async e => {
+  e.preventDefault();
+  const { error } = await db.from("paciente").insert({
+    dni:$("p-dni").value.trim(), nombre:$("p-nombre").value.trim(),
+    correo:$("p-correo").value.trim(), telefono:$("p-tel").value.trim() || null });
+  if (error) return aviso(error.code === "23505" ? "Ya existe un paciente con ese DNI o correo" : error.message, "error");
+  e.target.reset(); aviso("Paciente registrado");
+};
+$("f-cita").onsubmit = async e => {
+  e.preventDefault();
+  const { data, error } = await db.rpc("reservar_cita", { p_paciente:+$("c-paciente").value, p_intervalo:+$("c-intervalo").value });
+  if (error) { aviso(error.message, "error"); return cargarMedicos(); }
+  aviso("Cita reservada"); cargarCitas(data);
+};
+async function cancelar(id) {
+  if (!confirm("¿Cancelar la cita #" + id + "?")) return;
+  const { error } = await db.rpc("cancelar_cita", { p_cita:id });
+  error ? aviso(error.message, "error") : aviso("Cita cancelada");
+}
+
+// ---------- Tiempo real ----------
+db.channel("saludcloud")
+  .on("postgres_changes", { event:"*", schema:"public", table:"paciente" }, cargarPacientes)
+  .on("postgres_changes", { event:"*", schema:"public", table:"cita" }, () => cargarCitas())
+  .on("postgres_changes", { event:"*", schema:"public", table:"intervalo_agenda" }, cargarMedicos)
+  .subscribe(s => { $("estado").textContent = s === "SUBSCRIBED" ? "● En vivo" : "Conectando…"; });
+
+// ---------- Pestañas y arranque ----------
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button, section").forEach(x => x.classList.remove("activo"));
+  b.classList.add("activo"); $(b.dataset.tab).classList.add("activo");
+});
+$("p-buscar").oninput = pintarPacientes; $("m-filtro").onchange = pintarMedicos;
+cargarPacientes(); cargarMedicos(); cargarCitas();
+</script>
+</body>
+</html>
